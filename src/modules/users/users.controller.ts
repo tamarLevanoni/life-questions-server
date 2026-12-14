@@ -5,6 +5,8 @@ import {
   GoogleIdParamSchema,
   UpdateProfileSchema,
   UuidParamSchema,
+  MarketingPreferencesSchema,
+  DeleteAccountSchema,
 } from './users.validators';
 import * as UsersService from './users.service';
 
@@ -22,6 +24,25 @@ export async function createUser(req: Request, res: Response, next: NextFunction
   } catch (err) {
     next(err);
   }
+}
+
+export async function updateMarketingPreferences(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const id = UuidParamSchema.safeParse(req.params.id);
+    if (!id.success) { sendError(res, 'Invalid user ID', 400); return; }
+    const body = MarketingPreferencesSchema.safeParse(req.body);
+    if (!body.success) { sendError(res, body.error.format(), 422); return; }
+    sendSuccess(res, await UsersService.updateMarketingPreferences(id.data, body.data));
+  } catch (err) { next(err); }
+}
+
+export async function deleteAccount(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const id = UuidParamSchema.safeParse(req.params.id);
+    if (!id.success) { sendError(res, 'Invalid user ID', 400); return; }
+    if (!DeleteAccountSchema.safeParse(req.body).success) { sendError(res, 'Explicit confirmation required', 422); return; }
+    sendSuccess(res, await UsersService.deleteAccount(id.data));
+  } catch (err) { next(err); }
 }
 
 export async function getUserByGoogleId(req: Request, res: Response, next: NextFunction): Promise<void> {

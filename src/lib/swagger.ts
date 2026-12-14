@@ -4,6 +4,8 @@ import { Occupation } from '@prisma/client';
 import {
   CreateUserSchema,
   UpdateProfileSchema,
+  MarketingPreferencesSchema,
+  DeleteAccountSchema,
   UuidParamSchema,
   GoogleIdParamSchema,
 } from '../modules/users/users.validators';
@@ -47,7 +49,7 @@ const UserResponseSchema = z
     institutionName: z.string().nullable().openapi({ example: 'Yeshivat Har Etzion' }),
     phone: z.string().openapi({ example: '+972501234567' }),
     occupations: z.array(z.enum(Object.values(Occupation) as [Occupation, ...Occupation[]])).openapi({ example: ['teacher'] }),
-    marketingConsent: z.boolean().openapi({ example: true }),
+    marketingConsent: z.boolean().openapi({ example: true, description: "Unified marketing preference for email and SMS" }),
     createdAt: z.iso.datetime().openapi({ example: '2024-01-15T10:30:00.000Z' }),
     updatedAt: z.iso.datetime().openapi({ example: '2024-06-01T08:00:00.000Z' }),
   })
@@ -87,7 +89,7 @@ registry.registerPath({
   path: '/api/users',
   tags: ['Users'],
   summary: 'Create a new user',
-  description: 'Creates a user record after Google OAuth sign-up. Explicit marketingConsent: true is required; missing or false consent returns 422. Fails if the email already exists.',
+  description: 'Creates a user record after Google OAuth sign-up with one explicit marketing preference. Explicit marketingConsent: true is required; missing or false consent returns 422. Fails if the email already exists.',
   security: [{ ApiSecretAuth: [] }],
   request: {
     body: {
@@ -156,7 +158,7 @@ registry.registerPath({
   path: '/api/users/profile/{id}',
   tags: ['Users'],
   summary: 'Update user profile',
-  description: 'Partially updates mutable profile fields. Every request must explicitly include marketingConsent: true; missing or false consent returns 422.',
+  description: 'Partially updates profile fields without modifying marketing preferences. Consent fields are rejected; use the preferences endpoint.',
   security: [{ ApiSecretAuth: [] }],
   request: {
     params: z.object({ id: UuidParamSchema }),
@@ -190,6 +192,40 @@ registry.registerPath({
       description: 'Request body failed validation',
       content: { 'application/json': { schema: StandardErrorSchema } },
     },
+  },
+});
+
+// Marketing mutations are separate from ordinary profile edits.
+registry.registerPath({
+  method: 'patch', path: '/api/users/preferences/{id}', tags: ['Users'],
+  summary: 'Update one marketing choice for email and SMS together',
+  description: 'Requires one marketingConsent boolean and saves it on the existing user. False stops email and SMS marketing together. Per-channel inputs are rejected; profile edits never change consent. No additional tables are required.',
+  security: [{ ApiSecretAuth: [] }],
+  request: { params: z.object({ id: UuidParamSchema }), body: {
+    required: true, content: { 'application/json': { schema: MarketingPreferencesSchema } },
+  } },
+  responses: {
+    200: { description: 'Preferences saved', content: { 'application/json': { schema: StandardSuccessSchema(UserResponseSchema) } } },
+    400: { description: 'Invalid ID' }, 401: { description: 'Missing or invalid API secret' },
+    404: { description: 'User not found' }, 422: { description: 'Invalid preferences' },
+    500: { description: 'Completion could not be confirmed; check account state before retrying' },
+  },
+});
+registry.registerPath({
+  method: 'delete', path: '/api/users/{id}', tags: ['Users'],
+  summary: 'Delete profile and remove it from active marketing recipients',
+  description: 'Trusted BFF derives ID from the authenticated session. Requires explicit confirmation. Deletes only the profile; contact messages and activity records are outside scope. No separate consent-history or suppression records are kept in this phase. No external campaign provider is configured.',
+  security: [{ ApiSecretAuth: [] }],
+  request: { params: z.object({ id: UuidParamSchema }), body: {
+    required: true, content: { 'application/json': { schema: DeleteAccountSchema } },
+  } },
+  responses: {
+    200: { description: 'Profile deletion completed', content: { 'application/json': {
+      schema: StandardSuccessSchema(z.object({ deleted: z.literal(true), marketingConsent: z.literal(false) })),
+    } } },
+    400: { description: 'Invalid ID' }, 401: { description: 'Missing or invalid API secret' },
+    404: { description: 'User not found' }, 422: { description: 'Confirmation required' },
+    500: { description: 'Completion could not be confirmed; check account state before retrying' },
   },
 });
 

@@ -1,13 +1,10 @@
 import { prisma } from '../../lib/prisma';
 import { NotFoundError, ConflictError } from '../../types';
-import { CreateUserInput, UpdateProfileInput } from './users.validators';
+import type { CreateUserInput, UpdateProfileInput, MarketingPreferencesInput } from './users.validators';
 
 export async function createUser(data: CreateUserInput) {
   const existing = await prisma.user.findUnique({ where: { email: data.email } });
-
-  if (existing) {
-    throw new ConflictError('User with this email already exists');
-  }
+  if (existing) throw new ConflictError('User with this email already exists');
 
   return prisma.user.create({
     data: {
@@ -17,33 +14,34 @@ export async function createUser(data: CreateUserInput) {
       lastName: data.lastName,
       institutionName: data.institutionName ?? null,
       phone: data.phone,
-      occupations: data.occupations ?? [],
-      marketingConsent: data.marketingConsent ?? true,
+      occupations: data.occupations,
+      marketingConsent: true,
     },
   });
 }
 
 export async function getUserByGoogleId(googleId: string) {
   const user = await prisma.user.findUnique({ where: { googleId } });
-
-  if (!user) {
-    throw new NotFoundError('User');
-  }
-
+  if (!user) throw new NotFoundError('User');
   return user;
 }
 
 export async function updateUserProfile(id: string, data: UpdateProfileInput) {
   const existing = await prisma.user.findUnique({ where: { id } });
+  if (!existing) throw new NotFoundError('User');
+  // Profile fields deliberately exclude marketingConsent.
+  return prisma.user.update({ where: { id }, data });
+}
 
-  if (!existing) {
-    throw new NotFoundError('User');
-  }
+export async function updateMarketingPreferences(id: string, data: MarketingPreferencesInput) {
+  const existing = await prisma.user.findUnique({ where: { id } });
+  if (!existing) throw new NotFoundError('User');
+  return prisma.user.update({ where: { id }, data: { marketingConsent: data.marketingConsent } });
+}
 
-  const updated = await prisma.user.update({
-    where: { id },
-    data,
-  });
-
-  return updated;
+export async function deleteAccount(id: string) {
+  const existing = await prisma.user.findUnique({ where: { id } });
+  if (!existing) throw new NotFoundError('User');
+  await prisma.user.delete({ where: { id } });
+  return { deleted: true as const, marketingConsent: false as const };
 }
